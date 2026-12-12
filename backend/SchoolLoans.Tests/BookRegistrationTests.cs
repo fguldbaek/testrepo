@@ -100,6 +100,40 @@ public sealed class BookRegistrationTests
         Assert.Equal(existing.Author, stored.Author);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("text/plain")]
+    [InlineData("application/x-www-form-urlencoded")]
+    public async Task MissingOrWrongContentTypeRejectsValidJsonWithoutChangingBooks(string? contentType)
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        using var seeded = await client.PostAsJsonAsync("/api/books",
+            new CreateBookRequest("Existing", "Eksisterende titel", "Eksisterende forfatter"));
+        Assert.Equal(HttpStatusCode.Created, seeded.StatusCode);
+        var existing = (await seeded.Content.ReadFromJsonAsync<BookDto>())!;
+        using var content = new StringContent(
+            "{\"copyNumber\":\"New\",\"title\":\"Titel\",\"author\":\"Forfatter\"}", Encoding.UTF8);
+        content.Headers.ContentType = contentType is null ? null
+            : new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+        Assert.Equal(contentType, content.Headers.ContentType?.MediaType);
+
+        using var response = await client.PostAsync("/api/books", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        var error = await response.Content.ReadFromJsonAsync<ApiError>();
+        Assert.NotNull(error);
+        Assert.Equal("validation_error", error.Code);
+        Assert.False(string.IsNullOrWhiteSpace(error.Message));
+        using var scope = factory.Services.CreateScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<SchoolDbContext>().Books.SingleAsync();
+        Assert.Equal(existing.Id, stored.Id);
+        Assert.Equal(existing.CopyNumber, stored.CopyNumber);
+        Assert.Equal(existing.Title, stored.Title);
+        Assert.Equal(existing.Author, stored.Author);
+    }
+
     [Fact]
     public async Task DuplicateAfterTrimmingReturnsConflictWithoutExtraBook()
     {

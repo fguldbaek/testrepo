@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -11,6 +12,8 @@ namespace SchoolLoans.Api.Modules.BorrowerRegistration;
 
 public sealed class BorrowerRegistrationModule : IModule
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/borrowers", GetBorrowers);
@@ -27,10 +30,28 @@ public sealed class BorrowerRegistrationModule : IModule
     }
 
     private static async Task<IResult> CreateBorrower(
-        CreateBorrowerRequest request, SchoolDbContext db, CancellationToken cancellationToken)
+        HttpRequest httpRequest, SchoolDbContext db, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.StudentNumber) || string.IsNullOrWhiteSpace(request.Name))
-            return Results.BadRequest(new ApiError("validation_error", "Elevnummer og navn skal udfyldes."));
+        if (!httpRequest.HasJsonContentType()) return InvalidRequest();
+
+        CreateBorrowerRequest? request;
+        try
+        {
+            request = await JsonSerializer.DeserializeAsync<CreateBorrowerRequest>(
+                httpRequest.Body, JsonOptions, cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return InvalidRequest();
+        }
+        catch (BadHttpRequestException)
+        {
+            return InvalidRequest();
+        }
+
+        if (request is null || string.IsNullOrWhiteSpace(request.StudentNumber) ||
+            string.IsNullOrWhiteSpace(request.Name))
+            return InvalidRequest();
 
         var studentNumber = request.StudentNumber.Trim();
         if (await db.Borrowers.AnyAsync(x => x.StudentNumber == studentNumber, cancellationToken))
@@ -56,6 +77,9 @@ public sealed class BorrowerRegistrationModule : IModule
 
         return Results.Created("/api/borrowers", new BorrowerDto(borrower.Id, borrower.StudentNumber, borrower.Name));
     }
+
+    private static IResult InvalidRequest() => Results.BadRequest(
+        new ApiError("validation_error", "Elevnummer og navn skal udfyldes som tekst i et gyldigt JSON-objekt."));
 
     private static IResult Duplicate() => Results.Conflict(
         new ApiError("conflict", "Der findes allerede en elev med dette elevnummer."));

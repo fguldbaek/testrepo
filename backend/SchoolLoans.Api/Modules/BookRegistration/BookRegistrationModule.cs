@@ -22,6 +22,8 @@ public sealed class BookRegistrationModule : IModule
     private static async Task<IResult> Register(
         HttpRequest httpRequest, SchoolDbContext db, CancellationToken cancellationToken)
     {
+        if (!httpRequest.HasJsonContentType()) return InvalidRequest();
+
         CreateBookRequest? request;
         try
         {
@@ -29,6 +31,10 @@ public sealed class BookRegistrationModule : IModule
                 httpRequest.Body, JsonOptions, cancellationToken);
         }
         catch (JsonException)
+        {
+            return InvalidRequest();
+        }
+        catch (BadHttpRequestException)
         {
             return InvalidRequest();
         }

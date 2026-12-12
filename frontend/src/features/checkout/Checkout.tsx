@@ -13,6 +13,7 @@ export default function Checkout() {
   const [bookId, setBookId] = useState('');
   const [borrowerId, setBorrowerId] = useState('');
   const [loading, setLoading] = useState(true);
+  const [optionsReady, setOptionsReady] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -22,6 +23,11 @@ export default function Checkout() {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setOptionsReady(false);
+    setBooks([]);
+    setBorrowers([]);
+    setBookId('');
+    setBorrowerId('');
     setError('');
     Promise.all([
       getOptions<BookDto>('/api/books', controller.signal),
@@ -30,6 +36,7 @@ export default function Checkout() {
       if (controller.signal.aborted) return;
       setBooks(nextBooks);
       setBorrowers(nextBorrowers);
+      setOptionsReady(true);
     }).catch(() => {
       if (!controller.signal.aborted) setError('Valgmulighederne kunne ikke hentes. Prøv igen.');
     }).finally(() => {
@@ -40,7 +47,7 @@ export default function Checkout() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || loading || !optionsReady) return;
     setError('');
     setConfirmation('');
     if (!bookId || !borrowerId) {
@@ -84,15 +91,20 @@ export default function Checkout() {
       {error && <p role="alert">{error}</p>}
       {confirmation && <p role="status">{confirmation}</p>}
       <button type="button" disabled={loading || pending} onClick={() => {
+        setOptionsReady(false);
+        setLoading(true);
+        setBooks([]);
+        setBorrowers([]);
         setBookId('');
         setBorrowerId('');
+        setConfirmation('');
         setAttempt(value => value + 1);
       }}>Opdater valgmuligheder</button>
-      {!loading && books.length === 0 && <p>Registrer et bogeksemplar, før du opretter et udlån.</p>}
-      {!loading && borrowers.length === 0 && <p>Registrer en elev, før du opretter et udlån.</p>}
+      {optionsReady && !loading && books.length === 0 && <p>Registrer et bogeksemplar, før du opretter et udlån.</p>}
+      {optionsReady && !loading && borrowers.length === 0 && <p>Registrer en elev, før du opretter et udlån.</p>}
       <form onSubmit={submit}>
         <label htmlFor="checkout-book">Bogeksemplar</label>
-        <select id="checkout-book" value={bookId} disabled={loading || pending} onChange={event => {
+        <select id="checkout-book" value={bookId} disabled={loading || pending || !optionsReady} onChange={event => {
           setBookId(event.target.value);
           setConfirmation('');
         }}>
@@ -100,14 +112,14 @@ export default function Checkout() {
           {books.map(book => <option key={book.id} value={book.id}>{book.title} — {book.copyNumber} — {book.author}</option>)}
         </select>
         <label htmlFor="checkout-borrower">Elev</label>
-        <select id="checkout-borrower" value={borrowerId} disabled={loading || pending} onChange={event => {
+        <select id="checkout-borrower" value={borrowerId} disabled={loading || pending || !optionsReady} onChange={event => {
           setBorrowerId(event.target.value);
           setConfirmation('');
         }}>
           <option value="">Vælg elev</option>
           {borrowers.map(borrower => <option key={borrower.id} value={borrower.id}>{borrower.name} — {borrower.studentNumber}</option>)}
         </select>
-        <button type="submit" disabled={loading || pending || books.length === 0 || borrowers.length === 0}>
+        <button type="submit" disabled={loading || pending || !optionsReady || books.length === 0 || borrowers.length === 0}>
           {pending ? 'Registrerer…' : 'Registrer udlån'}
         </button>
       </form>

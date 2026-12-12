@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SchoolLoans.Api.Contracts;
@@ -44,6 +46,71 @@ public sealed class BorrowerRegistrationTests
         Assert.Equal("validation_error", error!.Code);
         using var scope = factory.Services.CreateScope();
         Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<SchoolDbContext>().Borrowers.CountAsync());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData("{\"studentNumber\":\"002\",\"name\":\"Else\"} trailing")]
+    [InlineData("{\"studentNumber\":42,\"name\":\"Else\"}")]
+    [InlineData("{\"studentNumber\":true,\"name\":\"Else\"}")]
+    [InlineData("{\"studentNumber\":{},\"name\":\"Else\"}")]
+    [InlineData("{\"studentNumber\":\"002\",\"name\":42}")]
+    [InlineData("{\"studentNumber\":\"002\",\"name\":true}")]
+    [InlineData("{\"studentNumber\":\"002\",\"name\":[]}")]
+    [InlineData("[]")]
+    [InlineData("42")]
+    [InlineData("{}")] 
+    public async Task Invalid_bodies_return_JSON_error_without_changing_borrowers(string? body)
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        using var seeded = await client.PostAsJsonAsync("/api/borrowers", new CreateBorrowerRequest("001", "Ada"));
+        Assert.Equal(HttpStatusCode.Created, seeded.StatusCode);
+        var existing = (await seeded.Content.ReadFromJsonAsync<BorrowerDto>())!;
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/borrowers");
+        if (body is not null)
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(JsonValueKind.Object, json.RootElement.ValueKind);
+        Assert.Equal("validation_error", json.RootElement.GetProperty("code").GetString());
+        var message = json.RootElement.GetProperty("message");
+        Assert.Equal(JsonValueKind.String, message.ValueKind);
+        Assert.False(string.IsNullOrWhiteSpace(message.GetString()));
+        using var scope = factory.Services.CreateScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<SchoolDbContext>().Borrowers.SingleAsync();
+        Assert.Equal(existing.Id, stored.Id);
+        Assert.Equal(existing.StudentNumber, stored.StudentNumber);
+        Assert.Equal(existing.Name, stored.Name);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("text/plain")]
+    public async Task Missing_or_wrong_content_type_returns_JSON_error_without_inserting(string? contentType)
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        using var content = new StringContent("{\"studentNumber\":\"001\",\"name\":\"Ada\"}", Encoding.UTF8);
+        content.Headers.ContentType = contentType is null ? null
+            : new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+        using var response = await client.PostAsync("/api/borrowers", content);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        var error = await response.Content.ReadFromJsonAsync<ApiError>();
+        Assert.NotNull(error);
+        Assert.Equal("validation_error", error.Code);
+        Assert.False(string.IsNullOrWhiteSpace(error.Message));
+        using var scope = factory.Services.CreateScope();
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<SchoolDbContext>().Borrowers.ToListAsync());
     }
 
     [Fact]

@@ -38,8 +38,11 @@ export default function Returns() {
     try {
       const returned = await read<LoanDto>(`/api/loans/${encodeURIComponent(id)}/return`, { method: 'POST' });
       if (returned.id !== id || !returned.returnedAt) throw new Error('Aflevering blev ikke bekræftet.');
-      setData(previous => previous && ({ ...previous, loans: previous.loans.filter(loan => loan.id !== id) }));
-      setNotice('Afleveringen er registreret. Bogen kan udlånes igen.');
+      // Et idempotent svar om det gamle lån siger ikke, om bogen er genudlånt.
+      // Vis først en oversigt igen, når alle kilder er genhentet.
+      setData(null);
+      setNotice('Afleveringen er registreret.');
+      setAttempt(value => value + 1);
     } catch {
       setError('Afleveringen kunne ikke registreres. Prøv igen.');
     } finally {

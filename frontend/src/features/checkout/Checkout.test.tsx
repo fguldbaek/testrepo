@@ -116,6 +116,78 @@ describe('Checkout', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it.each(['/api/books', '/api/borrowers'])(
+    'does not report missing records when initial loading of %s fails', async failedPath => {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const path = String(input);
+        if (path === failedPath) return json({ message: 'Unavailable' }, 503);
+        return json(path === '/api/books' ? [book] : [borrower]);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      render(<Checkout />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Valgmulighederne kunne ikke hentes');
+      expect(screen.queryByText('Registrer et bogeksemplar, før du opretter et udlån.')).not.toBeInTheDocument();
+      expect(screen.queryByText('Registrer en elev, før du opretter et udlån.')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Bogeksemplar')).toBeDisabled();
+      expect(screen.getByLabelText('Elev')).toBeDisabled();
+      const button = screen.getByRole('button', { name: 'Registrer udlån' });
+      expect(button).toBeDisabled();
+      fireEvent.submit(button.closest('form')!);
+      expect(fetchMock.mock.calls.filter(([path]) => path === '/api/loans')).toHaveLength(0);
+      expect(screen.getByRole('alert')).toHaveTextContent('Valgmulighederne kunne ikke hentes');
+    },
+  );
+
+  it.each(['/api/books', '/api/borrowers'])(
+    'clears stale options and stays disabled after a failed reload of %s', async failedPath => {
+      mockApi();
+      render(<Checkout />);
+      await choose();
+      let finish!: (response: Response) => void;
+      const failedReload = new Promise<Response>(resolve => { finish = resolve; });
+      const fetchMock = vi.fn((input: RequestInfo | URL) => {
+        if (String(input) === failedPath) return failedReload;
+        return Promise.resolve(json(String(input) === '/api/books' ? [book] : [borrower]));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      fireEvent.click(screen.getByRole('button', { name: 'Opdater valgmuligheder' }));
+      const submit = screen.getByRole('button', { name: 'Registrer udlån' });
+      expect(submit).toBeDisabled();
+      expect(screen.getByLabelText('Bogeksemplar')).toBeDisabled();
+      expect(screen.getByLabelText('Elev')).toBeDisabled();
+      expect(screen.queryByRole('option', { name: /Skolebogen/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /Anna/ })).not.toBeInTheDocument();
+      finish(json({ message: 'Unavailable' }, 503));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Valgmulighederne kunne ikke hentes');
+      expect(submit).toBeDisabled();
+      expect(screen.getByLabelText('Bogeksemplar')).toBeDisabled();
+      expect(screen.getByLabelText('Elev')).toBeDisabled();
+      expect(screen.getByLabelText('Bogeksemplar')).toHaveValue('');
+      expect(screen.getByLabelText('Elev')).toHaveValue('');
+      expect(screen.queryByText(/Registrer et bogeksemplar, før/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Registrer en elev, før/)).not.toBeInTheDocument();
+      fireEvent.submit(submit.closest('form')!);
+      expect(fetchMock.mock.calls.filter(([path]) => path === '/api/loans')).toHaveLength(0);
+      mockApi();
+      fireEvent.click(screen.getByRole('button', { name: 'Opdater valgmuligheder' }));
+      await choose();
+      expect(submit).toBeEnabled();
+      fireEvent.click(submit);
+      expect(await screen.findByRole('status')).toHaveTextContent('Udlånet er registreret');
+    },
+  );
+
+  it('keeps unknown lists distinct from empty lists after a network failure', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    render(<Checkout />);
+    await screen.findByRole('alert');
+    expect(screen.queryByText(/Registrer et bogeksemplar, før/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Registrer en elev, før/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Registrer udlån' })).toBeDisabled();
+    expect(screen.getByLabelText('Bogeksemplar')).toBeDisabled();
+    expect(screen.getByLabelText('Elev')).toBeDisabled();
+  });
+
   it('explains empty lists and disables creation', async () => {
     mockApi(201, [], []);
     render(<Checkout />);
