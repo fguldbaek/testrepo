@@ -38,7 +38,7 @@ describe('Aflevering', () => {
     fireEvent.click(button);
     await screen.findByRole('alert');
     expect(screen.getByText('Skolebogen')).toBeTruthy();
-    await waitFor(() => expect(button.disabled).toBe(false));
+    await waitFor(() => expect(button).not.toBeDisabled());
     fireEvent.click(button);
     await screen.findByText('Ingen aktive udlån.');
     expect(screen.queryByText('Skolebogen')).toBeNull();
@@ -74,7 +74,7 @@ describe('Aflevering', () => {
     const button = await screen.findByRole('button', { name: 'Aflever Skolebogen' });
     fireEvent.click(button);
     fireEvent.click(button);
-    expect(button.disabled).toBe(true);
+    expect(button).toBeDisabled();
     expect(posts).toBe(1);
     finish(json({ ...loan, returnedAt: '2026-01-02T10:00:00Z' }));
     await screen.findByText('Ingen aktive udlån.');
