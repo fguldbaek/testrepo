@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SchoolLoans.Api.Contracts;
@@ -50,6 +52,52 @@ public sealed class BookRegistrationTests
         Assert.Equal("validation_error", (await response.Content.ReadFromJsonAsync<ApiError>())?.Code);
         using var scope = factory.Services.CreateScope();
         Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<SchoolDbContext>().Books.CountAsync());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData("{\"copyNumber\":\"B2\",\"title\":\"Titel\",\"author\":\"Forfatter\"} trailing")]
+    [InlineData("{\"copyNumber\":42,\"title\":\"Titel\",\"author\":\"Forfatter\"}")]
+    [InlineData("{\"copyNumber\":\"B2\",\"title\":true,\"author\":\"Forfatter\"}")]
+    [InlineData("{\"copyNumber\":\"B2\",\"title\":\"Titel\",\"author\":{}}")]
+    [InlineData("[]")]
+    [InlineData("42")]
+    [InlineData("{}")] 
+    public async Task InvalidBodiesReturnApiErrorWithoutChangingBooks(string? body)
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        using var seeded = await client.PostAsJsonAsync("/api/books",
+            new CreateBookRequest("Existing", "Eksisterende titel", "Eksisterende forfatter"));
+        Assert.Equal(HttpStatusCode.Created, seeded.StatusCode);
+        var existing = (await seeded.Content.ReadFromJsonAsync<BookDto>())!;
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/books");
+        if (body is not null)
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(JsonValueKind.Object, json.RootElement.ValueKind);
+        Assert.Equal("validation_error", json.RootElement.GetProperty("code").GetString());
+        var message = json.RootElement.GetProperty("message");
+        Assert.Equal(JsonValueKind.String, message.ValueKind);
+        Assert.False(string.IsNullOrWhiteSpace(message.GetString()));
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SchoolDbContext>();
+        Assert.Equal(1, await db.Books.CountAsync());
+        var stored = await db.Books.SingleAsync();
+        Assert.Equal(existing.Id, stored.Id);
+        Assert.Equal(existing.CopyNumber, stored.CopyNumber);
+        Assert.Equal(existing.Title, stored.Title);
+        Assert.Equal(existing.Author, stored.Author);
     }
 
     [Fact]
