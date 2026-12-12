@@ -19,6 +19,9 @@ public sealed class CheckoutModule : IModule
 
     private static async Task<IResult> CreateAsync(HttpRequest request, SchoolDbContext db, CancellationToken cancellationToken)
     {
+        if (!request.HasJsonContentType())
+            return Invalid();
+
         JsonElement body;
         try
         {

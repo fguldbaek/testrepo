@@ -52,6 +52,33 @@ public sealed class CheckoutTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("text/plain")]
+    public async Task Missing_or_non_JSON_content_type_returns_400_without_creating_a_loan(string? contentType)
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        var (bookId, borrowerId) = await SeedAsync(factory);
+        var json = System.Text.Json.JsonSerializer.Serialize(new { bookId, borrowerId });
+        using var content = new StringContent(json, Encoding.UTF8);
+        content.Headers.ContentType = contentType is null
+            ? null
+            : new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+        Assert.Equal(contentType, content.Headers.ContentType?.MediaType);
+
+        using var response = await client.PostAsync("/api/loans", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        var error = await response.Content.ReadFromJsonAsync<ApiError>();
+        Assert.NotNull(error);
+        Assert.Equal("validation_error", error!.Code);
+        Assert.False(string.IsNullOrWhiteSpace(error.Message));
+        using var scope = factory.Services.CreateScope();
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<SchoolDbContext>().Loans.ToListAsync());
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Unknown_reference_returns_404_without_creating_a_loan(bool unknownBook)
