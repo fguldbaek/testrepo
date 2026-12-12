@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SchoolLoans.Api.Contracts;
@@ -50,6 +51,27 @@ public sealed class CheckoutTests
         using var response = await client.PostAsJsonAsync("/api/loans", new { bookId, borrowerId });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("invalid_loan", (await response.Content.ReadFromJsonAsync<ApiError>())!.Code);
+        await AssertNoLoansAsync(factory);
+    }
+
+    [Theory]
+    [InlineData("{\"bookId\":")]
+    [InlineData("")]
+    public async Task Malformed_json_and_empty_body_return_api_error_without_saving(string body)
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/api/loans", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        var error = await response.Content.ReadFromJsonAsync<ApiError>();
+        Assert.NotNull(error);
+        Assert.Equal("invalid_loan", error!.Code);
+        Assert.False(string.IsNullOrWhiteSpace(error.Message));
+        Assert.Equal("Request-body skal indeholde gyldig JSON med bookId og borrowerId.", error.Message);
         await AssertNoLoansAsync(factory);
     }
 

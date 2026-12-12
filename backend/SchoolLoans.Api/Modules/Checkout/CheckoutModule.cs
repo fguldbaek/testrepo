@@ -13,8 +13,19 @@ public sealed class CheckoutModule : IModule
         endpoints.MapPost("/api/loans", CreateAsync);
     }
 
-    private static async Task<IResult> CreateAsync(JsonElement body, SchoolDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(HttpRequest request, SchoolDbContext db, CancellationToken cancellationToken)
     {
+        JsonElement body;
+        try
+        {
+            using var document = await JsonDocument.ParseAsync(request.Body, cancellationToken: cancellationToken);
+            body = document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new ApiError("invalid_loan", "Request-body skal indeholde gyldig JSON med bookId og borrowerId."));
+        }
+
         if (!TryReadId(body, "bookId", out var bookId) ||
             !TryReadId(body, "borrowerId", out var borrowerId))
         {
