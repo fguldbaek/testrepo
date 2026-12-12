@@ -1,3 +1,3 @@
-# Kodesammenligning
+# Kodeevaluering
 
-Begge løsninger tager udgangspunkt i samme commit. De gemmes på separate grene, så de kan vurderes ud fra de samme krav og tests.
+Dette repository er til én løsning. Brug den valgte commit ved evalueringen, og anvend samme krav og tests på løsningen i det andet repository.
