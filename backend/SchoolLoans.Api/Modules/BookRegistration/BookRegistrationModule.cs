@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -11,17 +12,30 @@ namespace SchoolLoans.Api.Modules.BookRegistration;
 
 public sealed class BookRegistrationModule : IModule
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/books", CreateBook);
     }
 
     private static async Task<IResult> CreateBook(
-        CreateBookRequest request, SchoolDbContext db, CancellationToken cancellationToken)
+        HttpRequest httpRequest, SchoolDbContext db, CancellationToken cancellationToken)
     {
-        var copyNumber = request.CopyNumber?.Trim();
-        var title = request.Title?.Trim();
-        var author = request.Author?.Trim();
+        CreateBookRequest? request;
+        try
+        {
+            request = await JsonSerializer.DeserializeAsync<CreateBookRequest>(
+                httpRequest.Body, JsonOptions, cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new ApiError("validation_error", "Body skal indeholde gyldig JSON med eksemplarnummer, titel og forfatter som tekst."));
+        }
+
+        var copyNumber = request?.CopyNumber?.Trim();
+        var title = request?.Title?.Trim();
+        var author = request?.Author?.Trim();
         if (string.IsNullOrEmpty(copyNumber) || string.IsNullOrEmpty(title) || string.IsNullOrEmpty(author))
         {
             return Results.BadRequest(new ApiError("validation_error", "Eksemplarnummer, titel og forfatter skal udfyldes."));

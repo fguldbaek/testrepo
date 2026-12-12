@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SchoolLoans.Api.Contracts;
@@ -50,6 +51,36 @@ public sealed class BookRegistrationTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<ApiError>();
         Assert.Equal("validation_error", error?.Code);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SchoolDbContext>();
+        Assert.Empty(await db.Books.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("{\"copyNumber\":123,\"title\":\"Titel\",\"author\":\"Forfatter\"}")]
+    [InlineData("{\"copyNumber\":\"B-1\",\"title\":false,\"author\":\"Forfatter\"}")]
+    [InlineData("{\"copyNumber\":\"B-1\",\"title\":\"Titel\",\"author\":[]}")]
+    [InlineData("null")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task InvalidBodyReturnsJsonErrorWithoutSaving(string? body)
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/books");
+        if (body is not null)
+        {
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        }
+
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        var error = await response.Content.ReadFromJsonAsync<ApiError>();
+        Assert.NotNull(error);
+        Assert.False(string.IsNullOrWhiteSpace(error!.Code));
+        Assert.False(string.IsNullOrWhiteSpace(error.Message));
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SchoolDbContext>();
         Assert.Empty(await db.Books.ToListAsync());
