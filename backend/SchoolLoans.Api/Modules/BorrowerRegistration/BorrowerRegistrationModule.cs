@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -27,8 +28,24 @@ public sealed class BorrowerRegistrationModule : IModule
     }
 
     private static async Task<IResult> CreateBorrower(
-        CreateBorrowerRequest request, SchoolDbContext db, CancellationToken cancellationToken)
+        HttpRequest httpRequest, SchoolDbContext db, CancellationToken cancellationToken)
     {
+        CreateBorrowerRequest? request;
+        try
+        {
+            request = await JsonSerializer.DeserializeAsync<CreateBorrowerRequest>(
+                httpRequest.Body,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web),
+                cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return InvalidBody();
+        }
+
+        if (request is null)
+            return InvalidBody();
+
         var studentNumber = request.StudentNumber?.Trim();
         var name = request.Name?.Trim();
         if (string.IsNullOrEmpty(studentNumber) || string.IsNullOrEmpty(name))
@@ -59,6 +76,9 @@ public sealed class BorrowerRegistrationModule : IModule
 
         return Results.Created("/api/borrowers", new BorrowerDto(borrower.Id, borrower.StudentNumber, borrower.Name));
     }
+
+    private static IResult InvalidBody() => Results.BadRequest(
+        new ApiError("validation_error", "Requesten skal indeholde et gyldigt JSON-objekt med elevnummer og navn."));
 
     private static IResult Duplicate() => Results.Conflict(
         new ApiError("duplicate_student_number", "Elevnummeret er allerede registreret."));

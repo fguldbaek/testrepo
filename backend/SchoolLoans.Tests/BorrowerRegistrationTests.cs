@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
 using SchoolLoans.Api.Contracts;
 using Xunit;
 
@@ -39,6 +41,34 @@ public sealed class BorrowerRegistrationTests
         var error = await response.Content.ReadFromJsonAsync<ApiError>();
         Assert.Equal("validation_error", error!.Code);
         Assert.False(string.IsNullOrWhiteSpace(error.Message));
+        Assert.Empty((await client.GetFromJsonAsync<BorrowerDto[]>("/api/borrowers"))!);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData("{\"studentNumber\":\"E1\",\"name\":}")]
+    [InlineData("{\"studentNumber\":123,\"name\":\"Anna\"}")]
+    [InlineData("[]")]
+    public async Task RejectsInvalidOrMissingJsonWithApiErrorWithoutCreatingBorrower(string? body)
+    {
+        using var factory = new TestAppFactory();
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/borrowers");
+        if (body is not null)
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(JsonValueKind.Object, json.RootElement.ValueKind);
+        Assert.Equal("validation_error", json.RootElement.GetProperty("code").GetString());
+        var message = json.RootElement.GetProperty("message");
+        Assert.Equal(JsonValueKind.String, message.ValueKind);
+        Assert.False(string.IsNullOrWhiteSpace(message.GetString()));
         Assert.Empty((await client.GetFromJsonAsync<BorrowerDto[]>("/api/borrowers"))!);
     }
 
